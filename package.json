@@ -5,7 +5,7 @@
   "description": "Sotvol backend (PostgreSQL + Telegram)",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node --max-old-space-size=200 --max-semi-space-size=16 index.js",
     "dev": "node --watch index.js"
   },
   "engines": {

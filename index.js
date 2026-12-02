@@ -76,11 +76,17 @@ const bootstrapAdminIds = BOOTSTRAP_ADMINS.split(",")
   .map((value) => Number(value.trim()))
   .filter((value) => Number.isFinite(value) && value > 0);
 
+const poolCommonOptions = {
+  max: 5,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+};
 const pool = new Pool(
   DATABASE_URL
     ? {
         connectionString: DATABASE_URL,
         ssl: { rejectUnauthorized: false },
+        ...poolCommonOptions,
       }
     : {
         host: DB_HOST,
@@ -88,6 +94,7 @@ const pool = new Pool(
         user: DB_USER,
         password: DB_PASSWORD,
         database: DB_NAME,
+        ...poolCommonOptions,
       },
 );
 
