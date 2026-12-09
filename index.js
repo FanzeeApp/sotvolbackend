@@ -168,6 +168,63 @@ const seedAdmins = async () => {
   );
 };
 
+const DEFAULT_CHANNEL_CONTACTS = {
+  phone: "+998990999111",
+  telegram_username: "@SHAAAKHZOD1",
+  instagram_link: "sotvol.uz",
+};
+
+const ensureChannelContactsTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS channel_contacts (
+      id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      phone TEXT NOT NULL,
+      telegram_username TEXT NOT NULL,
+      instagram_link TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_by BIGINT
+    );
+  `);
+  await pool.query(
+    `INSERT INTO channel_contacts (id, phone, telegram_username, instagram_link)
+     VALUES (1, $1, $2, $3)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      DEFAULT_CHANNEL_CONTACTS.phone,
+      DEFAULT_CHANNEL_CONTACTS.telegram_username,
+      DEFAULT_CHANNEL_CONTACTS.instagram_link,
+    ],
+  );
+};
+
+const CHANNEL_CONTACTS_CACHE_TTL_MS = 60 * 1000;
+let channelContactsCache = { value: null, fetchedAt: 0 };
+
+const getChannelContacts = async () => {
+  const now = Date.now();
+  if (
+    channelContactsCache.value &&
+    now - channelContactsCache.fetchedAt < CHANNEL_CONTACTS_CACHE_TTL_MS
+  ) {
+    return channelContactsCache.value;
+  }
+  try {
+    const result = await pool.query(
+      "SELECT phone, telegram_username, instagram_link FROM channel_contacts WHERE id = 1",
+    );
+    const row = result.rows[0] || DEFAULT_CHANNEL_CONTACTS;
+    channelContactsCache = { value: row, fetchedAt: now };
+    return row;
+  } catch (error) {
+    console.error("getChannelContacts failed:", error);
+    return channelContactsCache.value || DEFAULT_CHANNEL_CONTACTS;
+  }
+};
+
+const invalidateChannelContactsCache = () => {
+  channelContactsCache = { value: null, fetchedAt: 0 };
+};
+
 const buildPublicUrl = (filename) => `/uploads/${filename}`;
 
 const verifyTelegramWebAppData = (initData, botToken) => {
@@ -427,8 +484,9 @@ const formatPriceUsd = (value) => {
   return `$${numeric}`;
 };
 
-const formatListingMessage = (data, code, priceFormatted) => {
+const formatListingMessage = (data, code, priceFormatted, contacts) => {
   const exchangeIcon = data.exchange ? "✅" : "❌";
+  const c = contacts || DEFAULT_CHANNEL_CONTACTS;
 
   return [
     `🔖 Kod: #${code}`,
@@ -451,9 +509,9 @@ const formatListingMessage = (data, code, priceFormatted) => {
     ``,
     `📲 Nasiyaga olish: @sotvolnasiya_bot`,
     ``,
-    `Telefon: +998990999111`,
-    `telegram: @SHAAAKHZOD1`,
-    `Instagram: sotvol.uz`,
+    `Telefon: ${c.phone}`,
+    `telegram: ${c.telegram_username}`,
+    `Instagram: ${c.instagram_link}`,
   ].join("\n");
 };
 
@@ -844,6 +902,7 @@ app.post("/api/listings", uploadFields, async (req, res) => {
     );
 
     const code = insertResult.rows[0]?.code;
+    const contacts = await getChannelContacts();
     const caption = formatListingMessage(
       {
         model,
@@ -860,6 +919,7 @@ app.post("/api/listings", uploadFields, async (req, res) => {
       },
       code,
       priceFormatted,
+      contacts,
     );
 
     // Send images to Telegram channel
@@ -1360,6 +1420,7 @@ async function start() {
   try {
     await waitForDatabase();
     await ensureSchema();
+    await ensureChannelContactsTable();
     await seedAdmins();
     app.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
